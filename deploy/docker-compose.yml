@@ -1,0 +1,41 @@
+# LaunchKit on ikechi-prod. The pipeline copies this file and deploy.sh to $DEPLOY_PATH and runs
+# deploy.sh with the commit SHA as the image tag. Settings are in .env, which
+# exists only on the server; see .env.example.
+# Host Nginx proxies launchkit.ikechi.dev: / -> 127.0.0.1:8092, /api/ -> 127.0.0.1:8082.
+
+name: launchkit
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  backend:
+    image: ${IMAGE_PREFIX:-ghcr.io/ikechiu}/launchkit-backend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      JAVA_TOOL_OPTIONS: -Xmx256m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError
+    # Nothing can be written to the server's disk; /tmp is memory.
+    read_only: true
+    tmpfs: /tmp
+    mem_limit: 640m
+    ports:
+      - "127.0.0.1:8082:8080"
+    networks: [apps]
+    logging: *logging
+
+  frontend:
+    image: ${IMAGE_PREFIX:-ghcr.io/ikechiu}/launchkit-frontend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8092:80"
+    networks: [apps]
+    logging: *logging
+
+networks:
+  # The Docker network ikechi-prod's apps share with the Postgres 16 container.
+  apps:
+    external: true

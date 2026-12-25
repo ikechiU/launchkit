@@ -1,0 +1,73 @@
+# The whole app as it runs in production, on http://localhost:8099: both real images behind the real
+# host Nginx site, with a Postgres user like the server's.
+#
+#   docker compose -f deploy/e2e/docker-compose.yml up --build --wait
+#   SMOKE_DEMO=1 deploy/smoke.sh http://localhost:8099
+#   docker compose -f deploy/e2e/docker-compose.yml down
+
+name: launchkit-e2e
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: only-for-tests
+    tmpfs: /var/lib/postgresql/data
+    volumes:
+      - ../../backend/src/test/resources/ordinary-user.sql:/docker-entrypoint-initdb.d/ordinary-user.sql:ro
+    healthcheck:
+      # Over TCP, which only answers once the start-up scripts are done
+      test: pg_isready -h 127.0.0.1 -U launchkit
+      interval: 2s
+      retries: 20
+
+  backend:
+    image: launchkit-e2e-backend
+    build: ../../backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/launchkit
+      SPRING_DATASOURCE_USERNAME: launchkit
+      SPRING_DATASOURCE_PASSWORD: launchkit
+      APP_AUTH_JWT_SECRET: made-up-for-tests-and-used-nowhere-else
+      APP_PUBLIC_URL: https://launchkit.example
+    read_only: true
+    tmpfs: /tmp
+    mem_limit: 640m
+    healthcheck:
+      test: wget -qO- http://127.0.0.1:8080/api/health | grep -q '"UP"'
+      interval: 3s
+      start_period: 60s
+      retries: 5
+
+  frontend:
+    image: launchkit-e2e-frontend
+    build: ../../frontend
+
+  gateway:
+    image: nginx:alpine
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    volumes:
+      - ../nginx/launchkit.ikechi.dev.conf:/site.conf:ro
+    # The production site, with only TLS and the addresses changed.
+    command:
+      - sh
+      - -c
+      - |
+        sed -e 's/listen 443 ssl http2;/listen 80;/' -e '/listen \[::\]/d' -e '/ssl_certificate/d' \
+            -e 's/server_name .*/server_name _;/' -e 's/127.0.0.1:8082/backend:8080/' \
+            -e 's/127.0.0.1:8092/frontend:80/' /site.conf > /etc/nginx/conf.d/default.conf
+        exec nginx -g 'daemon off;'
+    ports:
+      - "127.0.0.1:8099:80"
+    healthcheck:
+      test: wget -qO- http://127.0.0.1/api/health
+      interval: 2s
+      retries: 10

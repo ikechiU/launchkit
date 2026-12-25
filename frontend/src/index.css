@@ -1,0 +1,120 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/fraunces";
+@import "@fontsource-variable/jetbrains-mono";
+
+/* The dark theme is a second set of tokens, switched by a .dark class on <html> (see lib/theme.ts). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * ikechi.dev palette, shared by all four portfolio projects:
+ * deep green #0f1a14, lime #c8f169, green accent #2f7a4f, warm off-white #f6f4ee.
+ * Text/background pairs below meet WCAG AA in both themes.
+ */
+:root {
+  --background: #f6f4ee;
+  --foreground: #0f1a14;
+  --card: #fffefb;
+  --card-foreground: #0f1a14;
+  --muted: #ebe8df;
+  --muted-foreground: #4b5a51;
+  --primary: #0f1a14;
+  --primary-foreground: #f6f4ee;
+  --accent: #c8f169;
+  --accent-foreground: #0f1a14;
+  --brand: #2f7a4f;
+  --brand-foreground: #ffffff;
+  --border: #d9d5c9;
+  --input: #cdc8ba;
+  --ring: #2f7a4f;
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --warning-bg: #fff4d6;
+  --warning-foreground: #5c4300;
+  /* The demo banner and the sign-in pitch: a dark panel in both themes. */
+  --panel: #0f1a14;
+  --panel-foreground: #f6f4ee;
+  /* Chart pairs, checked for colour blindness and for contrast with the card, per theme. */
+  --chart-due: #257de0;
+  --chart-collected: #2f7a4f;
+  --radius: 0.625rem;
+}
+
+.dark {
+  --background: #0c1410;
+  --foreground: #eceee6;
+  --card: #141f19;
+  --card-foreground: #eceee6;
+  --muted: #1f2c25;
+  --muted-foreground: #a3b1a8;
+  --primary: #eceee6;
+  --primary-foreground: #0f1a14;
+  --brand: #6cc08f;
+  --brand-foreground: #0b1510;
+  --border: #2a3a31;
+  --input: #4f6659;
+  --ring: #6cc08f;
+  --destructive: #ff9086;
+  --destructive-foreground: #2a0806;
+  --warning-bg: #33290c;
+  --warning-foreground: #f2d48a;
+  --panel: #17251d;
+  --panel-foreground: #eceee6;
+  --chart-due: #3d8bec;
+  --chart-collected: #2f8f58;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-panel: var(--panel);
+  --color-panel-foreground: var(--panel-foreground);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-heading: "Fraunces Variable", ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply min-h-dvh bg-background font-sans text-foreground antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-heading tracking-tight;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+}

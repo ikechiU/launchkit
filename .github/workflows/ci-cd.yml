@@ -1,0 +1,188 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  HEALTH_URL: https://launchkit.ikechi.dev/api/health
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test (JUnit)
+        run: ./gradlew --no-daemon test
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: backend/build/reports/tests
+
+  frontend:
+    name: Frontend lint, tests and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  e2e:
+    name: The app as it runs in production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      STACK: docker compose -f deploy/e2e/docker-compose.yml
+    steps:
+      - uses: actions/checkout@v4
+      # The same cache as the release images below, so those are built from what was tested here.
+      - uses: docker/setup-buildx-action@v3
+      - name: Backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          load: true
+          tags: launchkit-e2e-backend
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - name: Frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          load: true
+          tags: launchkit-e2e-frontend
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+      - run: $STACK up --no-build --wait
+      - run: SMOKE_DEMO=1 SMOKE_ATTEMPTS=3 SMOKE_WAIT=3 deploy/smoke.sh http://localhost:8099
+      - name: Server logs
+        if: failure()
+        run: $STACK logs --tail=200
+
+  images:
+    name: Build and push images
+    needs: [backend, frontend, e2e]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      prefix: ${{ steps.prefix.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: prefix
+        name: Image prefix (GHCR needs lowercase)
+        run: echo "value=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: true
+          tags: |
+            ${{ steps.prefix.outputs.value }}/launchkit-backend:${{ github.sha }}
+            ${{ steps.prefix.outputs.value }}/launchkit-backend:latest
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - name: Frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: true
+          tags: |
+            ${{ steps.prefix.outputs.value }}/launchkit-frontend:${{ github.sha }}
+            ${{ steps.prefix.outputs.value }}/launchkit-frontend:latest
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  deploy:
+    name: Deploy to ikechi-prod
+    needs: images
+    # Off until the server is ready; see deploy/README.md
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://launchkit.ikechi.dev
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    env:
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/apps/launchkit' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host prod
+            HostName ${{ secrets.SSH_HOST }}
+            User ${{ secrets.SSH_USER }}
+            Port ${{ vars.DEPLOY_PORT || '22' }}
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+          EOF
+
+      - name: Copy compose file and deploy script
+        run: scp deploy/docker-compose.yml deploy/deploy.sh "prod:$DEPLOY_PATH/"
+
+      - name: Pull and start ${{ github.sha }}
+        run: ssh prod "IMAGE_PREFIX=${{ needs.images.outputs.prefix }} bash $DEPLOY_PATH/deploy.sh ${{ github.sha }}"
+
+      - name: Wait for /api/health (60 s)
+        id: health
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS --max-time 5 "$HEALTH_URL" | grep -q '"status":"UP"'; then
+              echo "Healthy after ~$(( (i - 1) * 5 )) s"; exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::$HEALTH_URL did not report UP within 60 s"
+          exit 1
+
+      - name: Roll back to the previous image
+        if: failure() && steps.health.outcome == 'failure'
+        run: |
+          ssh prod "cd $DEPLOY_PATH && docker compose logs --tail=80 backend" || true
+          ssh prod "IMAGE_PREFIX=${{ needs.images.outputs.prefix }} bash $DEPLOY_PATH/deploy.sh --rollback" \
+            || echo "::warning::No previous tag to roll back to (first deploy?)"

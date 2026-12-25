@@ -1,0 +1,25 @@
+name: Uptime
+
+# Checks the live site from outside. A failed run emails whoever last changed this schedule.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Live site
+    # Forks have no site to watch, and nor does this repository until it is first deployed.
+    if: github.repository == 'ikechiU/launchkit' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: deploy/smoke.sh

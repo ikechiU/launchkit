@@ -1,0 +1,10 @@
+pluginManagement {
+	repositories {
+		// Maven Central first: the Spring Boot plugin's own dependencies live there, and the Plugin
+		// Portal only proxies to it, which has failed CI builds before.
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+
+rootProject.name = 'launchkit-backend'

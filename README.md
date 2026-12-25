@@ -2,7 +2,7 @@
 
 **The part of a SaaS that comes before the first feature: workspaces, teams and roles, with each company's data kept apart by the database itself.**
 
-Java 21, Spring Boot, PostgreSQL and React. In progress.
+Java 21, Spring Boot, PostgreSQL and React. Try it at [launchkit.ikechi.dev](https://launchkit.ikechi.dev): the demo needs no sign-up.
 
 - [x] Workspaces, roles and data separation
 - [x] Email invites and an activity log
@@ -10,7 +10,7 @@ Java 21, Spring Boot, PostgreSQL and React. In progress.
 - [x] Stripe subscriptions (test mode)
 - [x] One-click demo workspaces, deleted after 48 hours
 - [x] Confirmed sign-up, account deletion and a privacy page
-- [ ] Live at launchkit.ikechi.dev
+- [x] Live at [launchkit.ikechi.dev](https://launchkit.ikechi.dev)
 
 ## How companies are kept apart
 
